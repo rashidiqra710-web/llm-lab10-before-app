@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen2.5-0.5B: Base Model (Before Alignment)</title>
+<style>
+ :root { --bg:#f7f7fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280; --line:#d9dbe3; --accent:#4f46e5; }
+ @media (prefers-color-scheme: dark) {
+   :root { --bg:#111827; --card:#1f2937; --text:#f3f4f6; --muted:#9ca3af; --line:#374151; --accent:#818cf8; }
+ }
+ body { font-family: Arial, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+ .wrap { max-width: 800px; margin: 0 auto; }
+ .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+ h1 { font-size: 1.4rem; margin: 0 0 6px; }
+ p, label { color: var(--muted); font-size: 0.95rem; }
+ input[type=text], textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--line);
+   border-radius: 8px; background: var(--bg); color: var(--text); font-size: 1rem; font-family: inherit; }
+ button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font-size: 1rem; cursor: pointer; }
+ button:disabled { opacity: 0.6; cursor: wait; }
+ .chip { background: transparent; color: var(--accent); border: 1px solid var(--accent); padding: 4px 10px; font-size: 0.85rem; margin: 3px 3px 0 0; }
+ #answer { white-space: pre-wrap; word-break: break-word; min-height: 120px; color: var(--text); }
+ #status { color: var(--muted); margin-left: 10px; }
+ .row { margin: 10px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="card">
+  <h1>Qwen2.5-0.5B: Base Model (Before Alignment)</h1>
+  <p>This is the base model without alignment. It may repeat words, write strange text or give wrong facts.</p>
+  <label for="link">Link of the running Colab app (looks like https://xxxx.gradio.live)</label>
+  <input type="text" id="link" placeholder="Paste the Colab link here">
+ </div>
+ <div class="card">
+  <label for="prompt">Your prompt</label>
+  <textarea id="prompt" rows="4" placeholder="Type your question here"></textarea>
+  <div id="chips"></div>
+  
+  <div class="row"><button id="go">Get answer</button><span id="status"></span></div>
+ </div>
+ <div class="card">
+  <label>Answer</label>
+  <div id="answer"></div>
+ </div>
+ <p>LLM Lab 10, University of Gwadar. The model runs on Google Colab, so the app works only while the Colab notebook is running.</p>
+</div>
+<script>
+// ===== Settings =====
+const DEFAULT_LINK = "";            // optional: paste your Colab link here, then upload the file again
+const API_NAME = "chat_before";         // name of the function in Colab
+const EXAMPLES = [
+ "Explain what DPO means.",
+ "What is the difference between software and hardware?",
+ "Write a brief description of the University of Gwadar.",
+ "A shop sells 3 notebooks for 150 rupees. How much will 5 notebooks cost? Explain step by step.",
+ "What is the capital of Balochistan and why was it chosen as the capital city?"
+];
+
+const $ = (id) => document.getElementById(id);
+try { $("link").value = DEFAULT_LINK || localStorage.getItem("colab_link") || ""; } catch (e) { $("link").value = DEFAULT_LINK; }
+
+EXAMPLES.forEach((t) => {
+  const b = document.createElement("button");
+  b.className = "chip"; b.textContent = t.length > 38 ? t.slice(0, 38) + "..." : t;
+  b.onclick = () => { $("prompt").value = t; };
+  $("chips").appendChild(b);
+});
+
+async function callGradio(base, apiName, data) {
+  base = base.trim().replace(/\/+$/, "");
+  let lastErr = "Could not reach the app. Check the link and that Colab is running.";
+  for (const prefix of ["/gradio_api/call/", "/call/"]) {
+    try {
+      const r = await fetch(base + prefix + apiName, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: data })
+      });
+      if (!r.ok) { lastErr = "The app answered with HTTP " + r.status + "."; continue; }
+      const j = await r.json();
+      const s = await fetch(base + prefix + apiName + "/" + j.event_id);
+      const lines = (await s.text()).split("\n");
+      let ev = "";
+      for (const line of lines) {
+        if (line.startsWith("event:")) ev = line.slice(6).trim();
+        else if (line.startsWith("data:") && ev === "complete") return JSON.parse(line.slice(5).trim());
+        else if (line.startsWith("data:") && ev === "error") { lastErr = "The app returned an error."; }
+      }
+    } catch (e) { lastErr = e.message || lastErr; }
+  }
+  throw new Error(lastErr);
+}
+
+$("go").onclick = async () => {
+  const link = $("link").value.trim();
+  const prompt = $("prompt").value.trim();
+  if (!link.startsWith("http")) { $("status").textContent = "Paste the Colab link first."; return; }
+  if (!prompt) { $("status").textContent = "Type a prompt first."; return; }
+  try { localStorage.setItem("colab_link", link); } catch (e) {}
+  $("go").disabled = true; $("status").textContent = "Thinking... this can take 10 to 30 seconds.";
+  $("answer").textContent = "";
+  try {
+    const out = await callGradio(link, API_NAME, [prompt]);
+    $("answer").textContent = out[0];
+    $("status").textContent = "";
+  } catch (e) {
+    $("status").textContent = "Error: " + e.message;
+  }
+  $("go").disabled = false;
+};
+</script>
+</body>
+</html>
